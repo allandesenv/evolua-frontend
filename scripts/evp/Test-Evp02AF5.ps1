@@ -78,7 +78,8 @@ try {
     New-Item -ItemType Directory -Path $evidence | Out-Null
     $stage='FETCH_AND_ALLOWLIST'
     GitChecked @('fetch','origin',"refs/heads/$branch") | Out-Host
-    if((GitChecked @('rev-parse','FETCH_HEAD')) -ne $TargetSha -or (GitChecked @('rev-parse',($TargetSha+'^'))) -ne $base){throw 'Unexpected remote HEAD or parent'}
+    $prepared='e477969c4fa6d6fcca71ba1dd5bcdfb35ff480e5'
+    if((GitChecked @('rev-parse','FETCH_HEAD')) -ne $TargetSha -or (GitChecked @('rev-parse',($TargetSha+'^'))) -ne $prepared -or (GitChecked @('rev-parse',($prepared+'^'))) -ne $base){throw 'Unexpected remote HEAD or ancestry'}
     if(@(Compare-Object @($paths|Sort-Object) @(GitChecked @('diff','--name-only',$base,$TargetSha)|Sort-Object)).Count){throw 'Allowlist mismatch'}
     if($before -ne $TargetSha){GitChecked @('merge','--ff-only',$TargetSha) | Out-Host}
     Clean
@@ -129,10 +130,10 @@ try {
     $snapshot=ReplaceExact $snapshot '            signingConfig = signingConfigs.getByName("release")' '            // QA snapshot: no release signing.'
     $snapshot=ReplaceExact $snapshot 'applicationId = "br.com.zenithit.evolua"' 'applicationId = "br.com.zenithit.evpqa.evolua_app_f5"'
     [IO.File]::WriteAllText($qaGradle,$snapshot,[Text.UTF8Encoding]::new($false))
-    $sourceLock=Join-Path $repo 'pubspec.lock'
     $lock=Join-Path $probe 'pubspec.lock'
     $lockHash=(Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash
-    if($lockHash -ne (Get-FileHash -LiteralPath $sourceLock -Algorithm SHA256).Hash){throw 'Snapshot lock mismatch'}
+    if((GitChecked @('hash-object','--no-filters',$lock)) -ne (GitChecked @('rev-parse',($TargetSha+':pubspec.lock')))){throw 'Snapshot lock differs from pinned Git blob'}
+    Write-Host "PUBSPEC_LOCK_SHA256=$lockHash"
     Write-Host 'QA_PACKAGE=br.com.zenithit.evpqa.evolua_app_f5'
     Write-Host 'FEATURE_GATE=OFF'
     Write-Host 'PRODUCTION_SIGNING=NOT_USED'
@@ -143,6 +144,7 @@ try {
         if((Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash -ne $lockHash){throw 'Dependency lock changed'}
         $stage='APP_QA_PROFILE_BUILD'
         Assert-DiskCapacity
+        if(@(Get-CimInstance Win32_Process | Where-Object {($_.Name -eq 'java.exe' -or $_.Name -eq 'javaw.exe') -and $_.CommandLine -match 'org\.gradle\.wrapper\.GradleWrapperMain'}).Count){throw 'Active Gradle wrapper; no build started'}
         $timer=[Diagnostics.Stopwatch]::StartNew()
         NativeLog 'flutter' @('build','apk','--profile','--no-pub','--target-platform=android-arm64') 'app-build.log'
         $timer.Stop()
