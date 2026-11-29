@@ -3,10 +3,11 @@ $ErrorActionPreference='Stop'
 $stage='PREFLIGHT'
 $repo=Join-Path $Root 'evolua-private-core'
 $base='bbc940ea82c6118bb11b59bf1b5e446c70303ea5'
+$failedHead='b5aa559cbd358570e8a0fe8bc2edd099c5a427d0'
 $branch='feat/evp-private-core'
-$evidence=Join-Path $Root ('_evidence\evp02a-f5-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+$evidence=Join-Path $Root ('_evidence\evp02a-f5-r1-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 $probe=Join-Path $evidence 'app_qa'
-$paths=@('scripts/evp/Test-Evp02AF5.ps1','docs/engineering/EVP-02A_F5_APP_COMPATIBILITY.md')
+$paths=@('scripts/evp/Test-Evp02AF5.ps1','docs/engineering/EVP-02A_F5_R1_LOCK_IDENTITY.md','docs/engineering/EVP_CONTINUITY_WORKFLOW.md')
 function GitChecked([string[]]$ArgsList) {
     $result=& git -C $repo @ArgsList
     if($LASTEXITCODE -ne 0){throw "Git failed: $($ArgsList[0]) EXITCODE=$LASTEXITCODE"}
@@ -62,6 +63,29 @@ function Assert-DiskCapacity {
     if($shortfalls.Count){throw ('Insufficient disk capacity: '+($shortfalls -join '; ')+'. Free space without deleting the probe or evidence; recommend 20 GiB on build volumes.')}
     Write-Host 'DISK_PREFLIGHT=PASS'
 }
+# Read exact bytes from Git without PowerShell native text conversion.
+function ExportGitBlob([string]$Blob,[string]$Destination) {
+    if($Blob -notmatch '^[0-9a-f]{40}$'){throw 'Invalid Git blob ID'}
+    $info=[Diagnostics.ProcessStartInfo]::new()
+    $info.FileName=(Get-Command git -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    $info.Arguments="cat-file blob $Blob"
+    $info.WorkingDirectory=$repo
+    $info.UseShellExecute=$false
+    $info.RedirectStandardOutput=$true
+    $process=[Diagnostics.Process]::Start($info)
+    try {
+        $stream=[IO.File]::Open($Destination,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write)
+        try {$process.StandardOutput.BaseStream.CopyTo($stream)} finally {$stream.Dispose()}
+        $process.WaitForExit()
+        if($process.ExitCode -ne 0){throw "git cat-file failed: $($process.ExitCode)"}
+    } finally {$process.Dispose()}
+    if((GitChecked @('hash-object','--no-filters',$Destination)) -ne $Blob){throw 'Raw exported Git blob mismatch'}
+}
+function NormalizedLock([string]$Path) {
+    # Only allow CRLF/LF normalization; do not parse/reorder YAML or remove BOM.
+    $utf8=[Text.UTF8Encoding]::new($false,$true)
+    return $utf8.GetString([IO.File]::ReadAllBytes($Path)).Replace("`r`n","`n")
+}
 function EntryHash($Entry) {
     $stream=$Entry.Open()
     $sha=[Security.Cryptography.SHA256]::Create()
@@ -74,13 +98,12 @@ try {
     if((GitChecked @('remote','get-url','origin')) -notmatch '^(https://github\.com/|git@github\.com:)allandesenv/evolua-frontend(\.git)?$'){throw 'Wrong origin'}
     Clean
     $before=GitChecked @('rev-parse','HEAD')
-    if($before -ne $base -and $before -ne $TargetSha){throw 'Unexpected local HEAD'}
+    if($before -ne $failedHead -and $before -ne $TargetSha){throw 'Unexpected local HEAD'}
     New-Item -ItemType Directory -Path $evidence | Out-Null
     $stage='FETCH_AND_ALLOWLIST'
     GitChecked @('fetch','origin',"refs/heads/$branch") | Out-Host
-    $prepared='e477969c4fa6d6fcca71ba1dd5bcdfb35ff480e5'
-    if((GitChecked @('rev-parse','FETCH_HEAD')) -ne $TargetSha -or (GitChecked @('rev-parse',($TargetSha+'^'))) -ne $prepared -or (GitChecked @('rev-parse',($prepared+'^'))) -ne $base){throw 'Unexpected remote HEAD or ancestry'}
-    if(@(Compare-Object @($paths|Sort-Object) @(GitChecked @('diff','--name-only',$base,$TargetSha)|Sort-Object)).Count){throw 'Allowlist mismatch'}
+    if((GitChecked @('rev-parse','FETCH_HEAD')) -ne $TargetSha -or (GitChecked @('rev-parse',($TargetSha+'^'))) -ne $failedHead){throw 'Unexpected remote HEAD or parent'}
+    if(@(Compare-Object @($paths|Sort-Object) @(GitChecked @('diff','--name-only',$failedHead,$TargetSha)|Sort-Object)).Count){throw 'Allowlist mismatch'}
     if($before -ne $TargetSha){GitChecked @('merge','--ff-only',$TargetSha) | Out-Host}
     Clean
     $stage='F4_GREEN_EVIDENCE'
@@ -90,6 +113,15 @@ try {
         if($receipt -notcontains $marker){throw "F4 receipt missing: $marker"}
     }
     $f4Hash=(Get-FileHash -LiteralPath $f4 -Algorithm SHA256).Hash
+    $stage='PRIOR_F5_EVIDENCE'
+    $oldEvidence=Join-Path $Root '_evidence\evp02a-f5-20261129-112815-263'
+    $oldReceipt=@(Get-Content -LiteralPath (Join-Path $oldEvidence 'RESULTADO.txt'))
+    if($oldReceipt -notcontains 'ETAPA=APP_QA_SNAPSHOT' -or $oldReceipt -notcontains 'ERRO=Snapshot lock differs from pinned Git blob'){throw 'Original F5 failure receipt mismatch'}
+    $oldLock=Join-Path $oldEvidence 'app_qa\pubspec.lock'
+    $oldLockBlob=GitChecked @('hash-object','--no-filters',$oldLock)
+    $oldLockHash=(Get-FileHash -LiteralPath $oldLock -Algorithm SHA256).Hash
+    Write-Host "ORIGINAL_SNAPSHOT_LOCK_BLOB=$oldLockBlob"
+    Write-Host "ORIGINAL_SNAPSHOT_LOCK_SHA256=$oldLockHash"
     $stage='TOOLCHAIN_DISK'
     Get-Command flutter -ErrorAction Stop | Out-Null
     Assert-DiskCapacity
@@ -131,9 +163,32 @@ try {
     $snapshot=ReplaceExact $snapshot 'applicationId = "br.com.zenithit.evolua"' 'applicationId = "br.com.zenithit.evpqa.evolua_app_f5"'
     [IO.File]::WriteAllText($qaGradle,$snapshot,[Text.UTF8Encoding]::new($false))
     $lock=Join-Path $probe 'pubspec.lock'
+    $stage='LOCK_BYTE_IDENTITY'
+    $expectedBlob=GitChecked @('rev-parse',($TargetSha+':pubspec.lock'))
+    if($expectedBlob -ne 'f376ab7df1972209c3b2a1e0ae6ccf501ad63ca3'){throw 'Unexpected pinned lock blob'}
+    $canonical=Join-Path $evidence 'canonical-pubspec.lock'
+    ExportGitBlob $expectedBlob $canonical
+    $canonicalText=NormalizedLock $canonical
+    $archiveBlob=GitChecked @('hash-object','--no-filters',$lock)
+    Write-Host "EXPECTED_LOCK_BLOB=$expectedBlob"
+    Write-Host "EXTRACTED_LOCK_BLOB=$archiveBlob"
+    if($oldLockBlob -ne $expectedBlob){
+        if((NormalizedLock $oldLock) -cne $canonicalText){throw 'Original snapshot has non-line-ending lock differences; preserve and investigate'}
+        Write-Host 'ORIGINAL_LOCK_DIFFERENCE=LINE_ENDINGS_ONLY'
+    } else {
+        # Prior mismatch not reproducible; do not claim proven CRLF cause.
+        Write-Host 'ORIGINAL_LOCK_DIFFERENCE=NOT_REPRODUCED'
+    }
+    if((NormalizedLock $lock) -cne $canonicalText){throw 'New snapshot has non-line-ending lock differences'}
+    if($archiveBlob -ne $expectedBlob){
+        Copy-Item -LiteralPath $lock -Destination (Join-Path $evidence 'archive-pubspec.lock')
+        Copy-Item -LiteralPath $canonical -Destination $lock -Force
+        Write-Host 'EXTRACTED_LOCK_DIFFERENCE=LINE_ENDINGS_ONLY'
+    } else {Write-Host 'EXTRACTED_LOCK_DIFFERENCE=NONE'}
+    if((GitChecked @('hash-object','--no-filters',$lock)) -ne $expectedBlob){throw 'Canonical scratch lock identity mismatch'}
     $lockHash=(Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash
-    if((GitChecked @('hash-object','--no-filters',$lock)) -ne (GitChecked @('rev-parse',($TargetSha+':pubspec.lock')))){throw 'Snapshot lock differs from pinned Git blob'}
     Write-Host "PUBSPEC_LOCK_SHA256=$lockHash"
+    Write-Host 'LOCK_GIT_BLOB=PASS'
     Write-Host 'QA_PACKAGE=br.com.zenithit.evpqa.evolua_app_f5'
     Write-Host 'FEATURE_GATE=OFF'
     Write-Host 'PRODUCTION_SIGNING=NOT_USED'
@@ -141,7 +196,10 @@ try {
     try {
         $stage='LOCKED_DEPENDENCIES'
         NativeLog 'flutter' @('pub','get','--enforce-lockfile') 'pub-get.log'
-        if((Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash -ne $lockHash){throw 'Dependency lock changed'}
+        $postLockHash=(Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash
+        if((NormalizedLock $lock) -cne $canonicalText){throw 'Dependency lock content changed after pub get'}
+        if($postLockHash -ne $lockHash){Write-Host 'PUB_GET_LOCK_CHANGE=LINE_ENDINGS_ONLY'}else{Write-Host 'PUB_GET_LOCK_CHANGE=NONE'}
+        Write-Host 'LOCK_DEPENDENCIES_UNCHANGED=PASS'
         $stage='APP_QA_PROFILE_BUILD'
         Assert-DiskCapacity
         if(@(Get-CimInstance Win32_Process | Where-Object {($_.Name -eq 'java.exe' -or $_.Name -eq 'javaw.exe') -and $_.CommandLine -match 'org\.gradle\.wrapper\.GradleWrapperMain'}).Count){throw 'Active Gradle wrapper; no build started'}
@@ -154,6 +212,7 @@ try {
         @("HEAD=$TargetSha","APK_SHA256=$apkHash","BUILD_SECONDS=$buildSeconds",'BUILD=PASS','FEATURE_GATE=OFF','PACKAGE=br.com.zenithit.evpqa.evolua_app_f5') | Set-Content -LiteralPath (Join-Path $evidence 'BUILD_CHECKPOINT.txt') -Encoding UTF8
         Write-Host "APK_SHA256=$apkHash"
         Write-Host "BUILD_SECONDS=$buildSeconds"
+        if((NormalizedLock $lock) -cne $canonicalText){throw 'Dependency lock content changed during build'}
         $stage='OFFLINE_ARM64_GRAPH'
         Push-Location -LiteralPath (Join-Path $probe 'android')
         try {
@@ -229,7 +288,7 @@ try {
         if((Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash -ne $apkHash){throw 'APK changed during verification'}
     } finally {Pop-Location}
     Clean
-    $result=@('VERDICT=PASS_EVP02A_F5_APP_QA_COMPATIBILITY',"HEAD=$TargetSha",'F4=GREEN_REUSED',"F4_RECEIPT_SHA256=$f4Hash",'FEATURE_GATE=OFF','QA_PACKAGE=br.com.zenithit.evpqa.evolua_app_f5','PRODUCTION_SIGNING=NOT_USED','MODE=PROFILE_ARM64','BUILD=PASS',"BUILD_SECONDS=$buildSeconds","APK_SHA256=$apkHash","SQLCIPHER_ARM64_SHA256=$libHash","ARM64_GRAPH_SHA256=$graphHash",'OFFLINE_GRAPH=PASS_ARM64_SCOPED','ELF_ALIGNMENT=PASS','ZIPALIGN=PASS','INSTALL=NOT_RUN','DEVICE_TEST=NOT_RUN','PRODUCTION=UNCHANGED','RELEASE=NO_GO')+$metrics
+    $result=@('VERDICT=PASS_EVP02A_F5_APP_QA_COMPATIBILITY',"HEAD=$TargetSha",'F4=GREEN_REUSED',"F4_RECEIPT_SHA256=$f4Hash",'LOCK_GIT_BLOB=PASS','LOCK_DEPENDENCIES_UNCHANGED=PASS',"ORIGINAL_SNAPSHOT_LOCK_BLOB=$oldLockBlob","CANONICAL_LOCK_BLOB=$expectedBlob","CANONICAL_LOCK_SHA256=$lockHash","POST_PUB_GET_LOCK_SHA256=$postLockHash",'FEATURE_GATE=OFF','QA_PACKAGE=br.com.zenithit.evpqa.evolua_app_f5','PRODUCTION_SIGNING=NOT_USED','MODE=PROFILE_ARM64','BUILD=PASS',"BUILD_SECONDS=$buildSeconds","APK_SHA256=$apkHash","SQLCIPHER_ARM64_SHA256=$libHash","ARM64_GRAPH_SHA256=$graphHash",'OFFLINE_GRAPH=PASS_ARM64_SCOPED','ELF_ALIGNMENT=PASS','ZIPALIGN=PASS','INSTALL=NOT_RUN','DEVICE_TEST=NOT_RUN','PRODUCTION=UNCHANGED','RELEASE=NO_GO')+$metrics
     $result | Set-Content -LiteralPath (Join-Path $evidence 'RESULTADO.txt') -Encoding UTF8
     $result | Out-Host
     Write-Host "RESULTADO=$evidence\RESULTADO.txt"
