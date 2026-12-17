@@ -1,0 +1,3 @@
+# EVO2027-01B HTTP owner boundary
+
+Candidate Dio guard binds each provider instance to user ID and session generation. Removes captured-token fallback and preexisting Authorization before request; rejects stale responses and cross-owner retry. Provider invalidation on token refresh may cancel legitimate same-user retries; must test and resolve before release. Public/anonymous callers and explicit authorization headers require consumer audit. Does not cancel already transmitted server-side effects. No compilation or tests executed. Private feature remains OFF; online changes are branch-only, not production.

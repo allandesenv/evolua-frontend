@@ -9,6 +9,16 @@ const _localePreferenceStorageKey = 'evolua.locale_preference.v1';
 
 final authenticatedDioProvider = Provider.family<Dio, String>((ref, baseUrl) {
   final session = ref.watch(authControllerProvider).asData?.value;
+  final generation = ref.watch(authSessionGenerationProvider);
+
+  bool sameOwner() => ref.mounted &&
+      ref.read(authSessionGenerationProvider) == generation &&
+      ref.read(authControllerProvider).asData?.value?.userId == session?.userId;
+
+  DioException cancelled(RequestOptions options) => DioException(
+    requestOptions: options, type: DioExceptionType.cancel,
+    error: 'Authentication session changed',
+  );
 
   final dio = Dio(
     BaseOptions(
@@ -34,27 +44,35 @@ final authenticatedDioProvider = Provider.family<Dio, String>((ref, baseUrl) {
   dio.interceptors.add(
     InterceptorsWrapper(
       onRequest: (options, handler) async {
-        if (!ref.mounted) {
-          handler.next(options);
+        if (!sameOwner()) {
+          handler.reject(cancelled(options));
           return;
         }
         final preferences = await ref.read(sharedPreferencesProvider.future);
-        if (!ref.mounted) {
-          handler.next(options);
+        if (!sameOwner()) {
+          handler.reject(cancelled(options));
           return;
         }
         options.headers['Accept-Language'] = _aiLanguageTag(
           preferences.getString(_localePreferenceStorageKey),
         );
         final currentSession =
-            ref.read(authControllerProvider).asData?.value ?? session;
+            ref.read(authControllerProvider).asData?.value;
         final token = currentSession?.accessToken;
 
+        options.headers.removeWhere((key, _) => key.toLowerCase() == 'authorization');
         if (token != null && token.isNotEmpty) {
           options.headers['Authorization'] = 'Bearer $token';
         }
 
         handler.next(options);
+      },
+      onResponse: (response, handler) {
+        if (!sameOwner()) {
+          handler.reject(cancelled(response.requestOptions));
+          return;
+        }
+        handler.next(response);
       },
       onError: (error, handler) async {
         if (!_shouldRefresh(error)) {
@@ -64,15 +82,19 @@ final authenticatedDioProvider = Provider.family<Dio, String>((ref, baseUrl) {
 
         final original = error.requestOptions;
         final originalAuthorization = _authorizationHeader(original);
-        if (!ref.mounted) {
-          handler.next(error);
+        if (!sameOwner()) {
+          handler.next(cancelled(original));
           return;
         }
         final refreshed = await ref
             .read(authControllerProvider.notifier)
             .refreshSession();
-        if (!ref.mounted) {
-          handler.next(error);
+        if (!sameOwner()) {
+          handler.next(cancelled(original));
+          return;
+        }
+        if (refreshed?.userId != session?.userId) {
+          handler.next(cancelled(original));
           return;
         }
         final refreshedAuthorization = refreshed?.accessToken == null
@@ -94,6 +116,10 @@ final authenticatedDioProvider = Provider.family<Dio, String>((ref, baseUrl) {
 
         try {
           final response = await dio.fetch<dynamic>(retryOptions);
+          if (!sameOwner()) {
+            handler.next(cancelled(original));
+            return;
+          }
           handler.resolve(response);
         } on DioException catch (retryError) {
           handler.next(retryError);
