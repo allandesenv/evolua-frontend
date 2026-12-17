@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'private_identity_provider.dart';
+
 import 'package:dio/dio.dart';
 import 'package:evolua_frontend/app/startup/startup_diagnostics.dart';
 import 'package:evolua_frontend/core/config/app_config.dart';
@@ -104,6 +106,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   }
 
   Future<void> login({required String email, required String password}) async {
+    await lockPrivateIdentity(ref);
     final repository = ref.read(authRepositoryProvider);
 
     state = const AsyncLoading();
@@ -122,6 +125,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     required String email,
     required String password,
   }) async {
+    await lockPrivateIdentity(ref);
     final repository = ref.read(authRepositoryProvider);
     state = const AsyncLoading();
 
@@ -173,6 +177,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   }
 
   Future<AuthSession?> completeGoogleLogin({required String code}) async {
+    await lockPrivateIdentity(ref);
     final repository = ref.read(authRepositoryProvider);
 
     state = const AsyncLoading();
@@ -358,10 +363,12 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   }
 
   Future<void> _clearSession() async {
+    await lockPrivateIdentity(ref);
     await ref.read(authSessionStorageProvider).clear();
   }
 
   Future<void> logout() async {
+    await lockPrivateIdentity(ref);
     await _clearSession();
     state = const AsyncData(null);
   }
