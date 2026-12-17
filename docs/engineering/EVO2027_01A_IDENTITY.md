@@ -1,0 +1,3 @@
+# EVO2027-01A private identity coordinator
+
+Explicit provision vs unlock; credential envelope + device wrap + SQLCipher. Serialized operations and generation invalidation; no raw session exposed. DEK destroyed after native open/create. No online tokens or roles. No auth/UI consumer yet. Provision is not atomic across Keystore, envelope and DB; interruption can leave partial state, never auto-recreate. Lock invalidates pending results immediately but native close waits for queued work; lifecycle integration and close-failure handling require further validation. No backup/recovery or biometric claim. Compilation and tests pending. Feature OFF; revert isolated commit before integration.
