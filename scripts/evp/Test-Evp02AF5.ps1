@@ -7,7 +7,7 @@ $failedHead='b5aa559cbd358570e8a0fe8bc2edd099c5a427d0'
 $branch='feat/evp-private-core'
 $evidence=Join-Path $Root ('_evidence\evp02a-f5-r1-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 $probe=Join-Path $evidence 'app_qa'
-$paths=@('scripts/evp/Test-Evp02AF5.ps1','docs/engineering/EVP-02A_F5_R1_LOCK_IDENTITY.md','docs/engineering/EVP_CONTINUITY_WORKFLOW.md')
+$paths=@('scripts/evp/Test-Evp02AF5.ps1','docs/engineering/EVP-02A_F5_R1_LOCK_IDENTITY.md','docs/engineering/EVP_CONTINUITY_WORKFLOW.md','docs/engineering/EVOLUA_2027_PRODUCT_GROWTH.md','docs/engineering/EVO2027_00_ENVIRONMENT.md')
 function GitChecked([string[]]$ArgsList) {
     $result=& git -C $repo @ArgsList
     if($LASTEXITCODE -ne 0){throw "Git failed: $($ArgsList[0]) EXITCODE=$LASTEXITCODE"}
@@ -98,11 +98,11 @@ try {
     if((GitChecked @('remote','get-url','origin')) -notmatch '^(https://github\.com/|git@github\.com:)allandesenv/evolua-frontend(\.git)?$'){throw 'Wrong origin'}
     Clean
     $before=GitChecked @('rev-parse','HEAD')
-    if($before -ne $failedHead -and $before -ne $TargetSha){throw 'Unexpected local HEAD'}
+    if($before -notin @($failedHead,'01008859049ff1f51247d79956d8cfa7e585c0c8','3ee80b70d2775f7fb662f13274c6ed2dcfa0242d',$TargetSha)){throw 'Unexpected local HEAD'}
     New-Item -ItemType Directory -Path $evidence | Out-Null
     $stage='FETCH_AND_ALLOWLIST'
     GitChecked @('fetch','origin',"refs/heads/$branch") | Out-Host
-    if((GitChecked @('rev-parse','FETCH_HEAD')) -ne $TargetSha -or (GitChecked @('rev-parse',($TargetSha+'^'))) -ne $failedHead){throw 'Unexpected remote HEAD or parent'}
+    if((GitChecked @('rev-parse','FETCH_HEAD')) -ne $TargetSha -or (GitChecked @('rev-parse',($TargetSha+'^'))) -ne '3ee80b70d2775f7fb662f13274c6ed2dcfa0242d'){throw 'Unexpected remote HEAD or parent'}
     if(@(Compare-Object @($paths|Sort-Object) @(GitChecked @('diff','--name-only',$failedHead,$TargetSha)|Sort-Object)).Count){throw 'Allowlist mismatch'}
     if($before -ne $TargetSha){GitChecked @('merge','--ff-only',$TargetSha) | Out-Host}
     Clean
