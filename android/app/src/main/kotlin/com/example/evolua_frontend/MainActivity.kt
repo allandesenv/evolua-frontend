@@ -9,7 +9,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         if (BuildConfig.EVP_PRIVATE_CORE_ENABLED) {
-            deviceKey = PrivateDeviceKeyChannel(flutterEngine.dartExecutor.binaryMessenger)
+            deviceKey = PrivateDeviceKeyChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
             store = PrivateStoreChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger)
         }
     }

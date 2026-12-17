@@ -29,6 +29,28 @@ final class PrivateDeviceKey {
     await channel.invokeMethod<void>('provision', {'profile': profile});
   }
 
+  Future<void> persist(String profile, Uint8List wrapped) async {
+    _check(profile);
+    if (wrapped.length < 30 || wrapped.length > 541) {
+      throw ArgumentError('Invalid device envelope length');
+    }
+    final copy = Uint8List.fromList(wrapped);
+    try {
+      await channel.invokeMethod<void>('persist', {'profile': profile, 'bytes': copy});
+    } finally {
+      copy.fillRange(0, copy.length, 0);
+    }
+  }
+
+  Future<Uint8List> read(String profile) async {
+    _check(profile);
+    final value = await channel.invokeMethod<Uint8List>('read', {'profile': profile});
+    if (value == null || value.length < 30 || value.length > 541) {
+      throw StateError('Invalid persisted envelope');
+    }
+    return value;
+  }
+
   Future<Uint8List> seal(String profile, Uint8List envelope) =>
       _transform('seal', profile, envelope, 1, 512, 30, 541);
 
