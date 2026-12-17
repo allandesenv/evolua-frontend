@@ -68,15 +68,34 @@ class AuthSessionGenerationController extends Notifier<int> {
 
 class AuthController extends AsyncNotifier<AuthSession?> {
   Future<AuthSession?>? _refreshInFlight;
+  int _operation = 0;
+  Future<void> _storageTail = Future<void>.value();
+
+  int _beginOperation() {
+    _refreshInFlight = null;
+    return ++_operation;
+  }
+
+  bool _current(int operation) => ref.mounted && operation == _operation;
+
+  Future<void> _mutateStorage(int operation, Future<void> Function() action) {
+    final next = _storageTail.then((_) async {
+      if (_current(operation)) await action();
+    });
+    _storageTail = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    return next;
+  }
 
   @override
   Future<AuthSession?> build() async {
+    final operation = _beginOperation();
     final storage = ref.watch(authSessionStorageProvider);
     final session = await StartupDiagnostics.measure(
       'auth local session read',
       () => _readStoredSession(storage),
     );
 
+    if (!_current(operation)) return null;
     if (session == null) {
       StartupDiagnostics.mark('auth local session empty');
       return null;
@@ -88,12 +107,12 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     }
 
     if (session.refreshToken == null || session.refreshToken!.isEmpty) {
-      await _clearSession();
+      await _clearSession(operation);
       StartupDiagnostics.mark('auth expired session without refresh token');
       return null;
     }
 
-    final future = _refreshStoredSession(session, updateState: true);
+    final future = _refreshStoredSession(session, operation: operation, updateState: true);
     _refreshInFlight = future;
     future.whenComplete(() {
       if (identical(_refreshInFlight, future)) {
@@ -106,15 +125,17 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   }
 
   Future<void> login({required String email, required String password}) async {
+    final operation = _beginOperation();
     await lockPrivateIdentity(ref);
     final repository = ref.read(authRepositoryProvider);
 
     state = const AsyncLoading();
-    state = await AsyncValue.guard(() async {
+    final nextState = await AsyncValue.guard(() async {
       final session = await repository.login(email: email, password: password);
-      await _saveSession(session);
+      await _saveSession(session, operation);
       return session;
     });
+    if (_current(operation)) state = nextState;
   }
 
   Future<String?> register({
@@ -125,6 +146,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     required String email,
     required String password,
   }) async {
+    final operation = _beginOperation();
     await lockPrivateIdentity(ref);
     final repository = ref.read(authRepositoryProvider);
     state = const AsyncLoading();
@@ -144,12 +166,14 @@ class AuthController extends AsyncNotifier<AuthSession?> {
         debugPrint('Auth post-register login started.');
       }
       session = await repository.login(email: email, password: password);
-      await _saveSession(session);
+      await _saveSession(session, operation);
+      if (!_current(operation)) return null;
       state = AsyncData(session);
       if (kDebugMode) {
         debugPrint('Auth post-register login succeeded.');
       }
     } catch (error, stackTrace) {
+      if (!_current(operation)) return null;
       state = AsyncError(error, stackTrace);
       if (kDebugMode) {
         debugPrint('Auth register failed: ${error.runtimeType}.');
@@ -177,16 +201,18 @@ class AuthController extends AsyncNotifier<AuthSession?> {
   }
 
   Future<AuthSession?> completeGoogleLogin({required String code}) async {
+    final operation = _beginOperation();
     await lockPrivateIdentity(ref);
     final repository = ref.read(authRepositoryProvider);
 
     state = const AsyncLoading();
     final nextState = await AsyncValue.guard(() async {
       final session = await repository.exchangeGoogleCode(code: code);
-      await _saveSession(session);
+      await _saveSession(session, operation);
       return session;
     });
 
+    if (!_current(operation)) return null;
     state = nextState;
     if (nextState.hasValue && nextState.value != null) {
       unawaited(_syncGoogleProfile(nextState.value!));
@@ -243,7 +269,8 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       return inFlight;
     }
 
-    final future = _refreshCurrentSession();
+    if (state.isLoading) return Future.value(null);
+    final future = _refreshCurrentSession(_operation);
     _refreshInFlight = future;
     future.whenComplete(() {
       if (identical(_refreshInFlight, future)) {
@@ -253,20 +280,22 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     return future;
   }
 
-  Future<AuthSession?> _refreshCurrentSession() async {
-    final storage = ref.read(authSessionStorageProvider);
-    final current = state.asData?.value ?? await _readStoredSession(storage);
-    return _refreshStoredSession(current);
+  Future<AuthSession?> _refreshCurrentSession(int operation) async {
+    final current = state.asData?.value;
+    if (current == null || !_current(operation)) return null;
+    return _refreshStoredSession(current, operation: operation);
   }
 
   Future<AuthSession?> _refreshStoredSession(
     AuthSession? session, {
+    required int operation,
     bool updateState = true,
   }) async {
+    if (!_current(operation)) return null;
     final refreshToken = session?.refreshToken;
     if (refreshToken == null || refreshToken.isEmpty) {
-      await _clearSession();
-      if (updateState) {
+      await _clearSession(operation);
+      if (_current(operation) && updateState) {
         state = const AsyncData(null);
       }
       return null;
@@ -276,12 +305,13 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       final refreshed = await ref
           .read(authRepositoryProvider)
           .refresh(refreshToken: refreshToken);
-      if (!ref.mounted) {
-        return refreshed;
+      if (!_current(operation)) {
+        return null;
       }
-      await _saveSession(refreshed);
-      if (!ref.mounted) {
-        return refreshed;
+      if (refreshed.userId != session?.userId) return null;
+      await _saveSession(refreshed, operation);
+      if (!_current(operation)) {
+        return null;
       }
       if (updateState) {
         state = AsyncData(refreshed);
@@ -289,11 +319,11 @@ class AuthController extends AsyncNotifier<AuthSession?> {
       return refreshed;
     } catch (error) {
       if (_isInvalidRefreshFailure(error)) {
-        if (!ref.mounted) {
+        if (!_current(operation)) {
           return null;
         }
-        await _clearSession();
-        if (!ref.mounted) {
+        await _clearSession(operation);
+        if (!_current(operation)) {
           return null;
         }
         if (updateState) {
@@ -305,8 +335,8 @@ class AuthController extends AsyncNotifier<AuthSession?> {
         return null;
       }
 
-      if (!ref.mounted) {
-        return session;
+      if (!_current(operation)) {
+        return null;
       }
       if (updateState && session != null) {
         state = AsyncData(session);
@@ -356,21 +386,21 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     }
   }
 
-  Future<void> _saveSession(AuthSession session) async {
-    await ref
-        .read(authSessionStorageProvider)
-        .write(jsonEncode(session.toJson()));
+  Future<void> _saveSession(AuthSession session, int operation) {
+    return _mutateStorage(operation, () => ref.read(authSessionStorageProvider)
+        .write(jsonEncode(session.toJson())));
   }
 
-  Future<void> _clearSession() async {
+  Future<void> _clearSession(int operation) async {
+    if (!_current(operation)) return;
     await lockPrivateIdentity(ref);
-    await ref.read(authSessionStorageProvider).clear();
+    await _mutateStorage(operation, () => ref.read(authSessionStorageProvider).clear());
   }
 
   Future<void> logout() async {
-    await lockPrivateIdentity(ref);
-    await _clearSession();
+    final operation = _beginOperation();
     state = const AsyncData(null);
+    await _clearSession(operation);
   }
 }
 
