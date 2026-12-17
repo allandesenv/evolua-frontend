@@ -1,6 +1,6 @@
 param([Parameter(Mandatory=$true)][string]$Repo)
 $ErrorActionPreference='Stop'
-$head='54ecdb2772ae31350e251ce8fc1ee2c73f69af80'
+$head='36db34cda98a50f17650031e599f2a31bc7c2379'
 $root=Split-Path $Repo -Parent
 $evidence=Join-Path $root ('_evidence\evo2027-auth-host-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 New-Item -ItemType Directory -Path $evidence | Out-Null
@@ -28,6 +28,7 @@ try {
         $stage='ANALYZE'
         flutter analyze --no-pub lib/core/private_core lib/features/auth lib/core/network/authenticated_dio_provider.dart test/evp test/auth 2>&1 | Tee-Object (Join-Path $evidence 'analyze.log')
         $analyze=$LASTEXITCODE
+        if ($analyze -ne 0) { throw 'ANALYZE_FAILED' }
         $stage='TEST'
         flutter test --no-pub test/evp test/auth 2>&1 | Tee-Object (Join-Path $evidence 'test.log')
         $tests=$LASTEXITCODE
