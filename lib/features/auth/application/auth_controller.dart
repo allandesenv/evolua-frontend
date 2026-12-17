@@ -428,20 +428,35 @@ class DefaultAuthSessionStorage implements AuthSessionStorage {
         defaultTargetPlatform == TargetPlatform.iOS;
   }
 
+  bool get _strictAndroid => !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android;
+
   @override
   Future<String?> read() async {
-    if (_shouldUseSecureStorage) {
-      final secureValue = await _readSecure();
+    if (_strictAndroid) {
+      final secureValue = await _secureStorage.read(key: _sessionStorageKey);
+      final preferences = await _ref.read(sharedPreferencesProvider.future);
       if (secureValue != null && secureValue.isNotEmpty) {
+        if (preferences.containsKey(_sessionStorageKey)) {
+          if (!await preferences.remove(_sessionStorageKey)) {
+            throw StateError('Session migration incomplete');
+          }
+        }
         return secureValue;
       }
+      final legacy = preferences.getString(_sessionStorageKey);
+      if (legacy == null || legacy.isEmpty) return null;
+      await write(legacy);
+      return legacy;
     }
-
+    if (_shouldUseSecureStorage) {
+      final secureValue = await _readSecure();
+      if (secureValue != null && secureValue.isNotEmpty) return secureValue;
+    }
     final preferences = await _ref.read(sharedPreferencesProvider.future);
     final fallbackValue = preferences.getString(_sessionStorageKey);
     if (_shouldUseSecureStorage &&
-        fallbackValue != null &&
-        fallbackValue.isNotEmpty) {
+        fallbackValue != null && fallbackValue.isNotEmpty) {
       await write(fallbackValue);
     }
     return fallbackValue;
@@ -449,22 +464,42 @@ class DefaultAuthSessionStorage implements AuthSessionStorage {
 
   @override
   Future<void> write(String value) async {
+    if (_strictAndroid) {
+      await _secureStorage.write(key: _sessionStorageKey, value: value);
+      if (await _secureStorage.read(key: _sessionStorageKey) != value) {
+        throw StateError('Secure session verification failed');
+      }
+      final preferences = await _ref.read(sharedPreferencesProvider.future);
+      if (preferences.containsKey(_sessionStorageKey) &&
+          !await preferences.remove(_sessionStorageKey)) {
+        throw StateError('Session migration incomplete');
+      }
+      return;
+    }
     if (_shouldUseSecureStorage && await _writeSecure(value)) {
       final preferences = await _ref.read(sharedPreferencesProvider.future);
       await preferences.remove(_sessionStorageKey);
       return;
     }
-
     final preferences = await _ref.read(sharedPreferencesProvider.future);
     await preferences.setString(_sessionStorageKey, value);
   }
 
   @override
   Future<void> clear() async {
-    if (_shouldUseSecureStorage) {
-      await _deleteSecure();
+    if (_strictAndroid) {
+      final preferences = await _ref.read(sharedPreferencesProvider.future);
+      if (preferences.containsKey(_sessionStorageKey) &&
+          !await preferences.remove(_sessionStorageKey)) {
+        throw StateError('Legacy session removal failed');
+      }
+      await _secureStorage.delete(key: _sessionStorageKey);
+      if (await _secureStorage.read(key: _sessionStorageKey) != null) {
+        throw StateError('Secure session removal failed');
+      }
+      return;
     }
-
+    if (_shouldUseSecureStorage) await _deleteSecure();
     final preferences = await _ref.read(sharedPreferencesProvider.future);
     await preferences.remove(_sessionStorageKey);
   }
