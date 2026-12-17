@@ -1,0 +1,2 @@
+# F5 R2 — resume prebuilt APK
+Owner R1 receipt: build 1371.6s, APK 56.7MB, SHA256 23E4149F81D3CD5C43793FEAB60152DF859B5C0D6F89DDC0C8B4F41F491DD421. Lock differences CRLF only; pub get unchanged. Graph succeeded but strict SQLCipher notation rejected by old parser. R2 checks exact checkpoint, APK, lock and saved graph; tests parser positive/negative; retains native identity, ELF, package and zipalign gates. No rebuild, pub get, Gradle invocation, install or production change. Scope profile ARM64 only. Original evidence preserved. Local execution pending.
