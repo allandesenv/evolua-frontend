@@ -10,12 +10,15 @@ import 'package:evolua_frontend/features/auth/domain/entities/auth_session.dart'
 import 'package:evolua_frontend/features/auth/domain/repositories/auth_repository.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _sessionStorageKey = 'evolua.auth.session';
 const _localePreferenceStorageKey = 'evolua.locale_preference.v1';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
   group('AuthController refresh', () {
     test(
       'renews expired session during boot when refresh token is valid',
@@ -50,7 +53,8 @@ void main() {
         expect(refreshedSession?.refreshToken, 'new-refresh-token');
         expect(repository.refreshCalls, 1);
         final preferences = await SharedPreferences.getInstance();
-        expect(preferences.getString(_sessionStorageKey), isNotNull);
+        expect(preferences.getString(_sessionStorageKey), isNull);
+        expect(await const FlutterSecureStorage().read(key: _sessionStorageKey), isNotNull);
       },
     );
 

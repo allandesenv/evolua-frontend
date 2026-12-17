@@ -82,7 +82,7 @@ class AuthController extends AsyncNotifier<AuthSession?> {
     final next = _storageTail.then((_) async {
       if (_current(operation)) await action();
     });
-    _storageTail = next.then<void>((_) {}, onError: (Object _, StackTrace __) {});
+    _storageTail = next.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return next;
   }
 

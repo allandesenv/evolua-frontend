@@ -8,12 +8,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 const _localePreferenceStorageKey = 'evolua.locale_preference.v1';
 
 final authenticatedDioProvider = Provider.family<Dio, String>((ref, baseUrl) {
-  final session = ref.watch(authControllerProvider).asData?.value;
+  final session = ref.watch(authControllerProvider.select((value) => value.asData?.value?.userId));
   final generation = ref.watch(authSessionGenerationProvider);
 
   bool sameOwner() => ref.mounted &&
       ref.read(authSessionGenerationProvider) == generation &&
-      ref.read(authControllerProvider).asData?.value?.userId == session?.userId;
+      ref.read(authControllerProvider).asData?.value?.userId == session;
 
   DioException cancelled(RequestOptions options) => DioException(
     requestOptions: options, type: DioExceptionType.cancel,
@@ -93,7 +93,7 @@ final authenticatedDioProvider = Provider.family<Dio, String>((ref, baseUrl) {
           handler.next(cancelled(original));
           return;
         }
-        if (refreshed?.userId != session?.userId) {
+        if (refreshed?.userId != session) {
           handler.next(cancelled(original));
           return;
         }
