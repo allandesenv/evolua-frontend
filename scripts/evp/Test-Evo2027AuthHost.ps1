@@ -1,6 +1,6 @@
 param([Parameter(Mandatory=$true)][string]$Repo)
 $ErrorActionPreference='Stop'
-$head='ae8a8e5fbda3a759981c1a94bb68b61c41b1a446'
+$head='6bc7dc445429e7f7b39c42fca4f7b621d295b4e6'
 $root=Split-Path $Repo -Parent
 $evidence=Join-Path $root ('_evidence\evo2027-auth-host-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 New-Item -ItemType Directory -Path $evidence | Out-Null
