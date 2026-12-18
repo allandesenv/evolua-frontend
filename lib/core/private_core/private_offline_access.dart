@@ -14,9 +14,16 @@ final class PrivateOfflineAccess {
   final PrivateIdentity _identity;
   final bool enabled;
   int _generation = 0;
+  bool _foreground = false;
+
+  Future<void> setForeground(bool value) async {
+    _foreground = value;
+    if (!value) await lock();
+  }
 
   Future<void> unlock(String credential) async {
     if (!enabled) throw UnsupportedError('Private offline access unavailable');
+    if (!_foreground) throw StateError('Private access requires foreground');
     final generation = ++_generation;
     await _identity.lock();
     if (generation != _generation) {
