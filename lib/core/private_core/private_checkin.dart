@@ -33,7 +33,7 @@ final class PrivateCheckIn {
   }
 }
 
-/// Candidate for a check-in-only store. Mixed record types require a typed index.
+/// Local check-ins only; legacy staging records are excluded.
 final class PrivateCheckInRepository {
   const PrivateCheckInRepository(this._identity);
   final PrivateIdentity _identity;
@@ -43,7 +43,7 @@ final class PrivateCheckInRepository {
 
   Future<List<PrivateCheckIn>> history({int limit = 30,
       PrivateCheckIn? before}) async {
-    final records = await _identity.page(limit: limit, before: before?.toRecord());
+    final records = await _identity.page(limit: limit, before: before?.toRecord(), kind: 'checkin');
     return List.unmodifiable(records.map(PrivateCheckIn.fromRecord));
   }
 }

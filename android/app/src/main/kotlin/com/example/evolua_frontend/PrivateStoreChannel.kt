@@ -9,6 +9,7 @@ import io.flutter.plugin.common.MethodChannel
 import net.zetetic.database.DatabaseErrorHandler
 import net.zetetic.database.sqlcipher.SQLiteDatabase
 import java.io.File
+import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.Executors
 
@@ -128,6 +129,18 @@ class PrivateStoreChannel(context: Context, messenger: BinaryMessenger) {
             opened.rawQuery("SELECT profile_id FROM private_meta WHERE singleton=1", emptyArray<String>()).use { cursor ->
                 requireStore(cursor.moveToFirst() && cursor.getString(0) == profile && !cursor.moveToNext(), "PROFILE_MISMATCH")
             }
+            // Derived index: retain schema v1 and existing payloads unchanged.
+            opened.beginTransaction()
+            try {
+                opened.execSQL("CREATE TABLE IF NOT EXISTS private_record_types(id TEXT PRIMARY KEY NOT NULL, kind TEXT NOT NULL, created_at INTEGER NOT NULL)")
+                opened.execSQL("CREATE INDEX IF NOT EXISTS private_record_types_order ON private_record_types(kind,created_at DESC,id DESC)")
+                opened.rawQuery("SELECT r.id,r.created_at,r.body FROM private_records r LEFT JOIN private_record_types t ON r.id=t.id WHERE t.id IS NULL", emptyArray<String>()).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        indexRecord(opened, cursor.getString(0), cursor.getLong(1), cursor.getString(2))
+                    }
+                }
+                opened.setTransactionSuccessful()
+            } finally { opened.endTransaction() }
             val handle = UUID.randomUUID().toString()
             database = opened
             session = handle
@@ -146,6 +159,15 @@ class PrivateStoreChannel(context: Context, messenger: BinaryMessenger) {
         val current = database
         requireStore(current != null && session != null && session == handle, "SESSION_INVALID")
         return current!!
+    }
+
+    private fun indexRecord(db: SQLiteDatabase, id: String, time: Long, body: String) {
+        val kind = try {
+            val value = JSONObject(body)
+            val candidate = value.opt("type")
+            if (candidate is String && identifier.matches(candidate)) candidate else "_opaque"
+        } catch (_: org.json.JSONException) { "_opaque" }
+        db.execSQL("INSERT INTO private_record_types(id,kind,created_at) VALUES(?,?,?)", arrayOf<Any>(id, kind, time))
     }
 
     private fun insert(call: MethodCall, reconcile: Boolean = false): Int {
@@ -173,6 +195,7 @@ class PrivateStoreChannel(context: Context, messenger: BinaryMessenger) {
                     if (exists) continue
                 }
                 db.execSQL("INSERT INTO private_records(id,created_at,body) VALUES(?,?,?)", arrayOf<Any>(id, time, body))
+                indexRecord(db, id, time, body)
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
@@ -186,7 +209,12 @@ class PrivateStoreChannel(context: Context, messenger: BinaryMessenger) {
         val beforeTime = call.argument<Any>("beforeTime")
         val beforeId = call.argument<Any>("beforeId")
         requireStore((beforeTime == null) == (beforeId == null), "INVALID_CURSOR")
-        val sql = if (beforeTime == null) {
+        val kind = call.argument<Any>("kind")?.let { id(it) }
+        val sql = if (kind != null) {
+            val base = "SELECT r.id,r.created_at,r.body FROM private_record_types t JOIN private_records r ON r.id=t.id WHERE t.kind=?"
+            if (beforeTime == null) "$base ORDER BY t.created_at DESC,t.id DESC LIMIT ?"
+            else "$base AND (t.created_at < ? OR (t.created_at = ? AND t.id < ?)) ORDER BY t.created_at DESC,t.id DESC LIMIT ?"
+        } else if (beforeTime == null) {
             "SELECT id,created_at,body FROM private_records ORDER BY created_at DESC,id DESC LIMIT ?"
         } else {
             "SELECT id,created_at,body FROM private_records WHERE created_at < ? OR (created_at = ? AND id < ?) ORDER BY created_at DESC,id DESC LIMIT ?"
@@ -195,8 +223,9 @@ class PrivateStoreChannel(context: Context, messenger: BinaryMessenger) {
             val time = longValue(beforeTime).toString()
             arrayOf(time, time, id(beforeId), limit.toString())
         }
+        val queryArgs = if (kind == null) args else arrayOf(kind, *args)
         val result = mutableListOf<Map<String, Any>>()
-        db.rawQuery(sql, args).use { cursor ->
+        db.rawQuery(sql, queryArgs).use { cursor ->
             while (cursor.moveToNext()) {
                 result.add(mapOf("id" to cursor.getString(0), "createdAt" to cursor.getLong(1), "body" to cursor.getString(2)))
             }

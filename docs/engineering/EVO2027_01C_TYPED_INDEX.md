@@ -1,0 +1,3 @@
+# 01C.6 typed local history
+
+Add derived type index in the encrypted database after profile verification, backfill missing entries transactionally, and index new writes in the same transaction. Opaque historical payloads use _opaque. Existing schema version remains 1 (additive derived table); no production activation. Native query filters by kind with keyset pagination; Dart identity forwards kind and local check-in repository selects checkin only. Legacy staging records intentionally excluded until migration projection is implemented. Backfill cost and native rollback/reopen need device validation; older candidate writers can leave missing index rows until reopen. No UI/auth wiring in this commit. Tests/build not run. Production unchanged.

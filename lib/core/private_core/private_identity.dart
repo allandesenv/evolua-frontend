@@ -119,13 +119,13 @@ final class PrivateIdentity {
     });
   }
 
-  Future<List<PrivateRecord>> page({int limit = 30, PrivateRecord? before}) {
+  Future<List<PrivateRecord>> page({int limit = 30, PrivateRecord? before, String? kind}) {
     final generation = _generation;
     return _serial(() async {
       _requireCurrent(generation);
       final session = _session;
       if (session == null) throw StateError('Private identity locked');
-      final rows = await session.page(limit: limit, before: before);
+      final rows = await session.page(limit: limit, before: before, kind: kind);
       _requireCurrent(generation);
       return rows;
     });

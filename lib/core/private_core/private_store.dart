@@ -96,14 +96,16 @@ final class PrivateStoreSession {
     if (count != records.length) throw StateError('Private storage write incomplete');
   }
 
-  Future<List<PrivateRecord>> page({int limit = 30, PrivateRecord? before}) async {
+  Future<List<PrivateRecord>> page({int limit = 30, PrivateRecord? before, String? kind}) async {
     _requireOpen();
     if (limit < 1 || limit > 100) throw ArgumentError('Invalid page size');
+    if (kind != null && !_validId(kind)) throw ArgumentError('Invalid record kind');
     final rows = await _channel.invokeListMethod<Object?>('page', {
       'session': _handle,
       'limit': limit,
       'beforeTime': before?.createdAt,
       'beforeId': before?.id,
+      if (kind != null) 'kind': kind,
     });
     _requireOpen();
     if (rows == null) throw StateError('Private storage response unavailable');
