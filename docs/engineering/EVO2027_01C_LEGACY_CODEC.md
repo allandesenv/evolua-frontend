@@ -1,0 +1,3 @@
+# 01C.3 legacy staging codec
+
+Preserve raw legacy JSON including nested insight and unknown fields; validate owner and positive integer ID, deterministic legacy-checkin-ID, timestamp consistency. Existing DTO used for parsing, not strict schema validation. No network, no active import, no entitlement authority. Oversized payloads and pre-epoch dates fail closed under existing record bounds; migration needs explicit handling, completeness verification and typed storage before activation. Do not mix legacy records with current check-in-only repository. Two tests prepared, not run. Feature OFF; production unchanged.
