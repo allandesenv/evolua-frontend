@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'dart:convert';
 
 import 'package:cryptography/cryptography.dart';
@@ -20,6 +21,14 @@ final class PrivateIdentity {
   PrivateStoreSession? _session;
   Future<void> _tail = Future<void>.value();
   int _generation = 0;
+  final ValueNotifier<bool> _unlocked = ValueNotifier(false);
+  ValueListenable<bool> get unlocked => _unlocked;
+
+  int _invalidate() {
+    final generation = ++_generation;
+    _unlocked.value = false;
+    return generation;
+  }
 
   Future<T> _serial<T>(Future<T> Function() action) {
     final next = _tail.then((_) => action());
@@ -29,7 +38,7 @@ final class PrivateIdentity {
 
   /// Explicit new-profile operation only. Never use to recover an existing profile.
   Future<void> provision(String profile, String credential) {
-    final generation = ++_generation;
+    final generation = _invalidate();
     return _serial(() async {
       await _close();
       _requireCurrent(generation);
@@ -52,7 +61,7 @@ final class PrivateIdentity {
   }
 
   Future<void> unlock(String profile, String credential) {
-    final generation = ++_generation;
+    final generation = _invalidate();
     return _serial(() async {
       await _close();
       _requireCurrent(generation);
@@ -83,6 +92,7 @@ final class PrivateIdentity {
       throw StateError('Private operation cancelled');
     }
     _session = session;
+    _unlocked.value = true;
   }
 
   Future<void> _close() async {
@@ -92,7 +102,7 @@ final class PrivateIdentity {
   }
 
   Future<void> lock() {
-    ++_generation;
+    _invalidate();
     return _serial(_close);
   }
 
