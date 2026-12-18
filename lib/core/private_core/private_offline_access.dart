@@ -17,6 +17,22 @@ final class PrivateOfflineAccess {
   int _generation = 0;
   bool _foreground = false;
   bool _enrolling = false;
+  bool _accountResolved = false;
+  String? _onlineProfile;
+
+  /// Trusted application boundary only. Null means explicitly local-only,
+  /// not an unresolved or failed online authentication attempt.
+  Future<void> setAccountContext({required String? onlineProfile}) {
+    _accountResolved = true;
+    _onlineProfile = onlineProfile;
+    return lock();
+  }
+
+  Future<void> clearAccountContext() {
+    _accountResolved = false;
+    _onlineProfile = null;
+    return lock();
+  }
 
   Future<void> setForeground(bool value) async {
     _foreground = value;
@@ -32,7 +48,7 @@ final class PrivateOfflineAccess {
     required String credential,
   }) async {
     if (!enabled) throw UnsupportedError('Private offline access unavailable');
-    if (!_foreground || _enrolling) {
+    if (!_foreground || _enrolling || !_accountResolved || _onlineProfile == null) {
       throw StateError('Private enrollment unavailable');
     }
     _enrolling = true;
@@ -54,6 +70,9 @@ final class PrivateOfflineAccess {
         expectedSubject: expectedSubject,
       );
       requireCurrent();
+      if (profile != _onlineProfile) {
+        throw StateError('Private account mismatch');
+      }
       await _identity.provision(profile, credential);
       requireCurrent();
       // Leave the database locked before committing the persistent pointer.
@@ -80,6 +99,10 @@ final class PrivateOfflineAccess {
       throw StateError('Private access cancelled');
     }
     if (profile == null) throw StateError('Private profile not enrolled');
+    if (!_accountResolved ||
+        (_onlineProfile != null && _onlineProfile != profile)) {
+      throw StateError('Private account mismatch');
+    }
     await _identity.unlock(profile, credential);
     if (generation != _generation) {
       throw StateError('Private access cancelled');
