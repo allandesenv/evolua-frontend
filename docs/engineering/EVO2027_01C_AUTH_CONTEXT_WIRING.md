@@ -1,0 +1,3 @@
+# 01C.7 account context observer candidate
+
+Feature-gated observer derives local profile from configured auth base URL and session subject; enrollment verifier must use identical authority and verify server subject. Loading/error/logout clear context, no implicit local-only authorization. Generation guards discard stale derivation. Same subject refresh preserves resolved context. Explicit auth transition helper clears context. Feature remains OFF; no enrollment UI or offline routing. Requires tests for refresh, provider initialization/reentrancy, failed login, account switch and disposal; same-subject transitions and native close failure require particular review before activation. No tests run; production unchanged.
