@@ -1,13 +1,13 @@
 import 'dart:convert';
 
-import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart';
 
 /// Deterministic namespace only. Not proof of account ownership or a secret.
 /// Callers must establish ownership through a verified online exchange.
-String derivePrivateProfileId({
+Future<String> derivePrivateProfileId({
   required String authority,
   required String subject,
-}) {
+}) async {
   if (authority.isEmpty ||
       subject.isEmpty ||
       utf8.encode(authority).length > 2048 ||
@@ -21,5 +21,6 @@ String derivePrivateProfileId({
     authority,
     subject,
   ]));
-  return sha256.convert(encoded).toString();
+  final digest = await Sha256().hash(encoded);
+  return digest.bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
 }
