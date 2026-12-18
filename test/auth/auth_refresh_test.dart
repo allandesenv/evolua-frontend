@@ -199,7 +199,12 @@ void main() {
       expect(session?.refreshToken, 'old-refresh-token');
       expect(repository.refreshCalls, 1);
       final preferences = await SharedPreferences.getInstance();
-      expect(preferences.getString(_sessionStorageKey), isNotNull);
+      expect(preferences.getString(_sessionStorageKey), isNull);
+      final stored = await const FlutterSecureStorage().read(
+        key: _sessionStorageKey,
+      );
+      expect(stored, isNotNull);
+      expect(jsonDecode(stored!), expired.toJson());
     });
 
     test('deduplicates concurrent refresh requests', () async {
