@@ -1,0 +1,3 @@
+# 01B.4C — enrollment coordinator candidate
+
+R2 host GREEN source 00d4202dda39c08a3c128569c8fcf2a7af8ec5ae (115 tests). Explicit enrollment verifies server account, rejects existing pointer, provisions native database, locks it, then publishes pointer. Duplicate enrollment and unlock during enrollment rejected. Generation checks at async boundaries. Cancellation during pointer write cannot roll back durable publication; pointer refers to verified original account and database stays locked. Partial native creation requires explicit recovery, no automatic retry/recreate. Trusted verifier provider and account-switch authorization not yet wired; no UI entry point. Feature OFF. No new dependencies. Tests pending.

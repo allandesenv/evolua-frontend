@@ -1,3 +1,4 @@
+import 'private_account_verifier.dart';
 import 'private_binding_store.dart';
 import 'private_identity.dart';
 
@@ -15,13 +16,58 @@ final class PrivateOfflineAccess {
   final bool enabled;
   int _generation = 0;
   bool _foreground = false;
+  bool _enrolling = false;
 
   Future<void> setForeground(bool value) async {
     _foreground = value;
     if (!value) await lock();
   }
 
+  /// Explicit enrollment only. The verifier must use a trusted auth client.
+  /// All account transitions must call lock before changing online identity.
+  Future<void> enroll({
+    required PrivateAccountVerifier verifier,
+    required String accessToken,
+    required String expectedSubject,
+    required String credential,
+  }) async {
+    if (!enabled) throw UnsupportedError('Private offline access unavailable');
+    if (!_foreground || _enrolling) {
+      throw StateError('Private enrollment unavailable');
+    }
+    _enrolling = true;
+    final generation = ++_generation;
+    void requireCurrent() {
+      if (!_foreground || generation != _generation) {
+        throw StateError('Private enrollment cancelled');
+      }
+    }
+
+    try {
+      await _identity.lock();
+      requireCurrent();
+      final existing = await _bindings.read();
+      requireCurrent();
+      if (existing != null) throw StateError('Private profile already enrolled');
+      final profile = await verifier.verify(
+        accessToken: accessToken,
+        expectedSubject: expectedSubject,
+      );
+      requireCurrent();
+      await _identity.provision(profile, credential);
+      requireCurrent();
+      // Leave the database locked before committing the persistent pointer.
+      await _identity.lock();
+      requireCurrent();
+      await _bindings.publish(profile);
+      requireCurrent();
+    } finally {
+      _enrolling = false;
+    }
+  }
+
   Future<void> unlock(String credential) async {
+    if (_enrolling) throw StateError('Private enrollment in progress');
     if (!enabled) throw UnsupportedError('Private offline access unavailable');
     if (!_foreground) throw StateError('Private access requires foreground');
     final generation = ++_generation;
