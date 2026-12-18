@@ -41,7 +41,9 @@ final privateOfflineAccessProvider = Provider<PrivateOfflineAccess>((ref) {
       final session = next.isLoading || next.hasError ? null : next.asData?.value;
       final subject = session?.userId;
       if (resolved && subject != null && subject == resolvedSubject &&
-          access.matchesOnlineContext) return;
+          access.matchesOnlineContext) {
+        return;
+      }
       final current = ++generation;
       resolved = false;
       resolvedSubject = null;

@@ -62,7 +62,7 @@ try {
         NativeLog 'flutter' @('pub','get','--offline','--enforce-lockfile') 'pub-get.log'
         if((NormalizedText $lock) -cne $lockedText){throw 'LOCK_CHANGED'}
         $stage='ANALYZE'
-        NativeLog 'flutter' @('analyze','--no-pub','lib/core/private_core','lib/features/auth','lib/core/network/authenticated_dio_provider.dart','test/evp','test/auth') 'analyze.log'
+        NativeLog 'flutter' @('analyze','--no-pub','lib/core/private_core','lib/features/auth','lib/features/emotional/application/private_emotional_provider.dart','lib/core/network/authenticated_dio_provider.dart','test/evp','test/auth') 'analyze.log'
         $stage='TEST'
         NativeLog 'flutter' @('test','--no-pub','--reporter=expanded','test/evp','test/auth') 'test.log'
         $hostGate='PASS'

@@ -105,7 +105,7 @@ final class PrivateStoreSession {
       'limit': limit,
       'beforeTime': before?.createdAt,
       'beforeId': before?.id,
-      if (kind != null) 'kind': kind,
+      'kind': ?kind,
     });
     _requireOpen();
     if (rows == null) throw StateError('Private storage response unavailable');
