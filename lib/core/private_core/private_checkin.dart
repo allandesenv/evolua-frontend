@@ -41,6 +41,13 @@ final class PrivateCheckInRepository {
   Future<void> save(PrivateCheckIn checkIn) =>
       _identity.insertBatch([checkIn.toRecord()]);
 
+  Future<List<PrivateCheckIn>> completeHistory({int maxRecords = 10000}) async {
+    final records = await _identity.readComplete(
+        kind: 'checkin', maxRecords: maxRecords);
+    return List<PrivateCheckIn>.unmodifiable(
+        records.map(PrivateCheckIn.fromRecord));
+  }
+
   Future<List<PrivateCheckIn>> history({int limit = 30,
       PrivateCheckIn? before}) async {
     final records = await _identity.page(limit: limit, before: before?.toRecord(), kind: 'checkin');

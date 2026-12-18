@@ -119,6 +119,35 @@ final class PrivateIdentity {
     });
   }
 
+  /// Bounded complete read under one serialized identity generation.
+  /// Reject overflow rather than silently returning a partial summary.
+  Future<List<PrivateRecord>> readComplete({required String kind,
+      int maxRecords = 10000}) {
+    if (maxRecords < 1 || maxRecords > 10000) {
+      throw ArgumentError('Invalid complete read bound');
+    }
+    final generation = _generation;
+    return _serial(() async {
+      _requireCurrent(generation);
+      final session = _session;
+      if (session == null) throw StateError('Private identity locked');
+      final result = <PrivateRecord>[];
+      PrivateRecord? before;
+      while (true) {
+        _requireCurrent(generation);
+        final rows = await session.page(limit: 100, before: before, kind: kind);
+        _requireCurrent(generation);
+        if (result.length + rows.length > maxRecords) {
+          throw StateError('Private summary bound exceeded');
+        }
+        result.addAll(rows);
+        if (rows.length < 100) break;
+        before = rows.last;
+      }
+      return List<PrivateRecord>.unmodifiable(result);
+    });
+  }
+
   Future<List<PrivateRecord>> page({int limit = 30, PrivateRecord? before, String? kind}) {
     final generation = _generation;
     return _serial(() async {
