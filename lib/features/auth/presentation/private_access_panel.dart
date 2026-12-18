@@ -14,13 +14,22 @@ class PrivateAccessPanel extends ConsumerStatefulWidget {
 
 class _PrivateAccessPanelState extends ConsumerState<PrivateAccessPanel> {
   final _credential = TextEditingController();
+  final _confirmation = TextEditingController();
+  bool _configuring = false;
   bool _busy = false;
   String? _message;
 
   Future<void> _run({required bool enroll}) async {
     if (_busy || _credential.text.isEmpty) return;
     final credential = _credential.text;
+    if (enroll && (credential.runes.length < 12 ||
+        credential != _confirmation.text)) {
+      setState(() => _message =
+          'Use pelo menos 12 caracteres e confirme a mesma credencial.');
+      return;
+    }
     _credential.clear();
+    _confirmation.clear();
     setState(() { _busy = true; _message = null; });
     try {
       if (enroll) {
@@ -29,7 +38,10 @@ class _PrivateAccessPanelState extends ConsumerState<PrivateAccessPanel> {
         await ref.read(privateUnlockProvider)(credential);
       }
       if (mounted && enroll) {
-        setState(() => _message = 'Espaço configurado. Digite sua credencial para desbloquear.');
+        setState(() {
+          _configuring = false;
+          _message = 'Espaço configurado. Digite sua credencial para desbloquear.';
+        });
       }
     } catch (_) {
       if (mounted) {
@@ -44,6 +56,8 @@ class _PrivateAccessPanelState extends ConsumerState<PrivateAccessPanel> {
   void dispose() {
     _credential.clear();
     _credential.dispose();
+    _confirmation.clear();
+    _confirmation.dispose();
     super.dispose();
   }
 
@@ -69,10 +83,23 @@ class _PrivateAccessPanelState extends ConsumerState<PrivateAccessPanel> {
                 enabled: !_busy, autocorrect: false, enableSuggestions: false,
                 decoration: const InputDecoration(labelText: 'Credencial privada')),
               const SizedBox(height: 16),
-              FilledButton(onPressed: _busy ? null : () => _run(enroll: false),
-                child: const Text('Desbloquear')),
-              OutlinedButton(onPressed: _busy ? null : () => _run(enroll: true),
-                child: const Text('Configurar espaço privado')),
+              if (_configuring) ...[
+                TextField(controller: _confirmation, obscureText: true,
+                  enabled: !_busy, autocorrect: false, enableSuggestions: false,
+                  decoration: const InputDecoration(labelText: 'Confirme a credencial')),
+                const SizedBox(height: 12),
+                const Text('Use pelo menos 12 caracteres. Não reutilize a senha da conta.'),
+              ],
+              FilledButton(onPressed: _busy ? null : () => _run(enroll: _configuring),
+                child: Text(_configuring ? 'Confirmar configuração' : 'Desbloquear')),
+              OutlinedButton(onPressed: _busy ? null : () {
+                _credential.clear();
+                _confirmation.clear();
+                setState(() {
+                  _configuring = !_configuring;
+                  _message = null;
+                });
+              }, child: Text(_configuring ? 'Voltar' : 'Configurar espaço privado')),
               if (_busy) const LinearProgressIndicator(),
               if (_message != null) Text(_message!),
             ],
