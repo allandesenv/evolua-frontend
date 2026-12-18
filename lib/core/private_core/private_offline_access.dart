@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import 'private_account_verifier.dart';
 import 'private_binding_store.dart';
 import 'private_identity.dart';
@@ -15,6 +17,8 @@ final class PrivateOfflineAccess {
   final PrivateIdentity _identity;
   final bool enabled;
   int _generation = 0;
+  final ValueNotifier<bool> _authorized = ValueNotifier(false);
+  ValueListenable<bool> get authorized => _authorized;
   bool _foreground = false;
   bool _enrolling = false;
   bool _accountResolved = false;
@@ -51,6 +55,7 @@ final class PrivateOfflineAccess {
     if (!_foreground || _enrolling || !_accountResolved || _onlineProfile == null) {
       throw StateError('Private enrollment unavailable');
     }
+    _authorized.value = false;
     _enrolling = true;
     final generation = ++_generation;
     void requireCurrent() {
@@ -89,6 +94,7 @@ final class PrivateOfflineAccess {
     if (_enrolling) throw StateError('Private enrollment in progress');
     if (!enabled) throw UnsupportedError('Private offline access unavailable');
     if (!_foreground) throw StateError('Private access requires foreground');
+    _authorized.value = false;
     final generation = ++_generation;
     await _identity.lock();
     if (generation != _generation) {
@@ -107,10 +113,12 @@ final class PrivateOfflineAccess {
     if (generation != _generation) {
       throw StateError('Private access cancelled');
     }
+    _authorized.value = true;
   }
 
   Future<void> lock() {
     ++_generation;
+    _authorized.value = false;
     return _identity.lock();
   }
 }
