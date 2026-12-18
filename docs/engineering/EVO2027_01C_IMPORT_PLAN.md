@@ -1,0 +1,3 @@
+# 01C.4 bounded import reconciliation candidate
+
+Pure planner skips byte-identical existing records, deduplicates identical incoming IDs and rejects conflicts, duplicate existing IDs and batches above 100. No writes or network. Exact body comparison intentionally treats different JSON encodings as conflicts rather than silently overwriting. Requires complete matching snapshot and serialized transactional application; not yet an idempotent native migration. Typed native index, ownership-bound reads and migration checkpoints remain pending. Four tests prepared, not executed. Feature OFF, production unchanged.
