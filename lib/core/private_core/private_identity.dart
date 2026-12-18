@@ -97,13 +97,25 @@ final class PrivateIdentity {
   }
 
   // No raw session exposed. Results from an invalidated generation are rejected.
-  Future<List<PrivateRecord>> page({int limit = 30}) {
+  Future<void> insertBatch(List<PrivateRecord> records) {
+    final generation = _generation;
+    final snapshot = List<PrivateRecord>.unmodifiable(records);
+    return _serial(() async {
+      _requireCurrent(generation);
+      final session = _session;
+      if (session == null) throw StateError('Private identity locked');
+      await session.insertBatch(snapshot);
+      _requireCurrent(generation);
+    });
+  }
+
+  Future<List<PrivateRecord>> page({int limit = 30, PrivateRecord? before}) {
     final generation = _generation;
     return _serial(() async {
       _requireCurrent(generation);
       final session = _session;
       if (session == null) throw StateError('Private identity locked');
-      final rows = await session.page(limit: limit);
+      final rows = await session.page(limit: limit, before: before);
       _requireCurrent(generation);
       return rows;
     });
