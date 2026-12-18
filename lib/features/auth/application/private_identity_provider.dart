@@ -40,7 +40,8 @@ final privateOfflineAccessProvider = Provider<PrivateOfflineAccess>((ref) {
     Future<void> synchronize(AsyncValue<AuthSession?> next) async {
       final session = next.isLoading || next.hasError ? null : next.asData?.value;
       final subject = session?.userId;
-      if (resolved && subject != null && subject == resolvedSubject) return;
+      if (resolved && subject != null && subject == resolvedSubject &&
+          access.matchesOnlineContext) return;
       final current = ++generation;
       resolved = false;
       resolvedSubject = null;

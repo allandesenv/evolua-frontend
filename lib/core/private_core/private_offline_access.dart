@@ -23,6 +23,7 @@ final class PrivateOfflineAccess {
   bool _enrolling = false;
   bool _accountResolved = false;
   String? _onlineProfile;
+  bool get matchesOnlineContext => _accountResolved && _onlineProfile != null;
 
   /// Trusted application boundary only. Null means explicitly local-only,
   /// not an unresolved or failed online authentication attempt.

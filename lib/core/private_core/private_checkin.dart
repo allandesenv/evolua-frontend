@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'private_identity.dart';
 import 'private_store.dart';
 
@@ -11,6 +12,17 @@ final class PrivateCheckIn {
       throw ArgumentError('Invalid local check-in');
     }
   }
+  /// Create once per user intent; retain this object for retries.
+  factory PrivateCheckIn.draft({required String mood,
+      required String reflection, required int energyLevel}) {
+    final random = Random.secure();
+    final id = List.generate(16, (_) =>
+        random.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+    return PrivateCheckIn(id: 'local-$id',
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+        mood: mood, reflection: reflection, energyLevel: energyLevel);
+  }
+
   final String id;
   final int createdAt;
   final String mood;
@@ -48,7 +60,7 @@ final class PrivateCheckInRepository {
 
   Future<void> save(PrivateCheckIn checkIn) async {
     _requireAccess();
-    await _identity.insertBatch([checkIn.toRecord()]);
+    await _identity.reconcileBatch([checkIn.toRecord()]);
     _requireAccess();
   }
 
