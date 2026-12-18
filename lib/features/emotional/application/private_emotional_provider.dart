@@ -9,8 +9,10 @@ final privateCheckInRepositoryProvider = Provider<PrivateCheckInRepository>((ref
     throw UnsupportedError('Private emotional services unavailable');
   }
   // Initialize the account and lifecycle observer before exposing the repository.
-  ref.watch(privateOfflineAccessProvider);
-  return PrivateCheckInRepository(ref.watch(privateIdentityProvider));
+  final access = ref.watch(privateOfflineAccessProvider);
+  final identity = ref.watch(privateIdentityProvider);
+  return PrivateCheckInRepository(identity, authorize: () =>
+      access.authorized.value && identity.unlocked.value);
 });
 
 final privateLocalMirrorProvider = Provider<PrivateLocalMirror>((ref) {

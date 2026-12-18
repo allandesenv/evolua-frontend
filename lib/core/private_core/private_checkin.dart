@@ -35,22 +35,37 @@ final class PrivateCheckIn {
 
 /// Local check-ins only; legacy staging records are excluded.
 final class PrivateCheckInRepository {
-  const PrivateCheckInRepository(this._identity);
+  const PrivateCheckInRepository(this._identity, {bool Function()? authorize})
+      : _authorize = authorize;
   final PrivateIdentity _identity;
+  final bool Function()? _authorize;
 
-  Future<void> save(PrivateCheckIn checkIn) =>
-      _identity.insertBatch([checkIn.toRecord()]);
+  void _requireAccess() {
+    if (_authorize != null && !_authorize()) {
+      throw StateError('Private access locked');
+    }
+  }
+
+  Future<void> save(PrivateCheckIn checkIn) async {
+    _requireAccess();
+    await _identity.insertBatch([checkIn.toRecord()]);
+    _requireAccess();
+  }
 
   Future<List<PrivateCheckIn>> completeHistory({int maxRecords = 10000}) async {
+    _requireAccess();
     final records = await _identity.readComplete(
         kind: 'checkin', maxRecords: maxRecords);
+    _requireAccess();
     return List<PrivateCheckIn>.unmodifiable(
         records.map(PrivateCheckIn.fromRecord));
   }
 
   Future<List<PrivateCheckIn>> history({int limit = 30,
       PrivateCheckIn? before}) async {
+    _requireAccess();
     final records = await _identity.page(limit: limit, before: before?.toRecord(), kind: 'checkin');
+    _requireAccess();
     return List.unmodifiable(records.map(PrivateCheckIn.fromRecord));
   }
 }
