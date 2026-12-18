@@ -1,0 +1,3 @@
+# 01C.5 native transactional reconciliation candidate
+
+Separate reconcileBatch channel operation uses existing schema and serial worker. Within one transaction, compare existing ID timestamp and body exactly, skip identical replay, insert absent rows, reject conflicts and roll back entire batch. Return count of accepted input rows, including identical replays, not newly inserted count. Existing insertBatch remains strict. Identity generation guards apply; committed writes may survive cancellation, so exact replay is required. No schema upgrade or typed index yet. No native compile or runtime evidence for this change; feature OFF. Next gate host plus isolated native probe for replay/conflict rollback, then typed index and migration checkpoints. Production unchanged.

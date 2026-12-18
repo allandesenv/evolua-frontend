@@ -97,14 +97,24 @@ final class PrivateIdentity {
   }
 
   // No raw session exposed. Results from an invalidated generation are rejected.
-  Future<void> insertBatch(List<PrivateRecord> records) {
+  Future<void> insertBatch(List<PrivateRecord> records) =>
+      _writeBatch(records, reconcile: false);
+
+  Future<void> reconcileBatch(List<PrivateRecord> records) =>
+      _writeBatch(records, reconcile: true);
+
+  Future<void> _writeBatch(List<PrivateRecord> records, {required bool reconcile}) {
     final generation = _generation;
     final snapshot = List<PrivateRecord>.unmodifiable(records);
     return _serial(() async {
       _requireCurrent(generation);
       final session = _session;
       if (session == null) throw StateError('Private identity locked');
-      await session.insertBatch(snapshot);
+      if (reconcile) {
+        await session.reconcileBatch(snapshot);
+      } else {
+        await session.insertBatch(snapshot);
+      }
       _requireCurrent(generation);
     });
   }

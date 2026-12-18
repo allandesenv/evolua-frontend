@@ -76,12 +76,19 @@ final class PrivateStoreSession {
     if (_closed) throw StateError('Private storage session closed');
   }
 
-  Future<void> insertBatch(List<PrivateRecord> records) async {
+  Future<void> insertBatch(List<PrivateRecord> records) =>
+      _writeBatch('insertBatch', records);
+
+  /// Exact replay only; conflicts roll back the entire native transaction.
+  Future<void> reconcileBatch(List<PrivateRecord> records) =>
+      _writeBatch('reconcileBatch', records);
+
+  Future<void> _writeBatch(String method, List<PrivateRecord> records) async {
     _requireOpen();
     if (records.isEmpty || records.length > 100) {
       throw ArgumentError('Invalid batch size');
     }
-    final count = await _channel.invokeMethod<int>('insertBatch', {
+    final count = await _channel.invokeMethod<int>(method, {
       'session': _handle,
       'records': records.map((record) => record._encode()).toList(),
     });

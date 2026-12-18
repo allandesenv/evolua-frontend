@@ -148,7 +148,7 @@ class PrivateStoreChannel(context: Context, messenger: BinaryMessenger) {
         return current!!
     }
 
-    private fun insert(call: MethodCall): Int {
+    private fun insert(call: MethodCall, reconcile: Boolean = false): Int {
         val db = active(call)
         val rows = call.argument<List<*>>("records")
         requireStore(rows != null && rows.size in 1..100, "INVALID_BATCH")
@@ -160,6 +160,18 @@ class PrivateStoreChannel(context: Context, messenger: BinaryMessenger) {
         db.beginTransaction()
         try {
             for ((id, time, body) in validated) {
+                if (reconcile) {
+                    val exists = db.rawQuery(
+                        "SELECT created_at,body FROM private_records WHERE id=?",
+                        arrayOf(id)
+                    ).use { cursor ->
+                        if (!cursor.moveToFirst()) false else {
+                            requireStore(cursor.getLong(0) == time && cursor.getString(1) == body, "IMPORT_CONFLICT")
+                            true
+                        }
+                    }
+                    if (exists) continue
+                }
                 db.execSQL("INSERT INTO private_records(id,created_at,body) VALUES(?,?,?)", arrayOf<Any>(id, time, body))
             }
             db.setTransactionSuccessful()
@@ -199,6 +211,7 @@ class PrivateStoreChannel(context: Context, messenger: BinaryMessenger) {
             finally { key.fill(0) }
         }
         "insertBatch" -> insert(call)
+        "reconcileBatch" -> insert(call, reconcile = true)
         "page" -> page(call)
         "close" -> { active(call); closeCurrent(); null }
         else -> throw StoreFailure("METHOD_UNSUPPORTED")
