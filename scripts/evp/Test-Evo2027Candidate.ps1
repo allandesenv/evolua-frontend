@@ -1,17 +1,20 @@
 param(
     [Parameter(Mandatory=$true)][ValidatePattern('^[0-9a-f]{40}$')][string]$TargetSha,
     [string]$Repo=(Join-Path $HOME 'Desktop\Zenith IT\Evolua\evolua-private-core'),
-    [switch]$BuildQa
+    [switch]$BuildQa,
+    [switch]$PrivateQa
 )
 $ErrorActionPreference='Stop'
 $branch='feat/evp-private-core'
 $root=Split-Path $Repo -Parent
 $evidence=Join-Path $root ('_evidence\evo2027-01b-candidate-'+(Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+if($PrivateQa -and !$BuildQa){throw 'PRIVATE_QA_REQUIRES_BUILD'}
 $stage='PREFLIGHT'
 $hostGate='NOT_RUN'
 $apkGate='NOT_RUN'
 $apkHash=''
-$qaPackage='br.com.zenithit.evpqa.evolua_01b'
+$qaPackage=if($PrivateQa){'br.com.zenithit.evpqa.evolua_private'}else{'br.com.zenithit.evpqa.evolua_01b'}
+$qaGate='OFF'
 function GitChecked([string[]]$ArgsList) {
     $result=& git -C $Repo @ArgsList
     if($LASTEXITCODE -ne 0){throw "GIT_FAILED:$($ArgsList[0])"}
@@ -62,7 +65,7 @@ try {
         NativeLog 'flutter' @('pub','get','--offline','--enforce-lockfile') 'pub-get.log'
         if((NormalizedText $lock) -cne $lockedText){throw 'LOCK_CHANGED'}
         $stage='ANALYZE'
-        NativeLog 'flutter' @('analyze','--no-pub','lib/core/private_core','lib/features/auth','lib/features/emotional/application/private_emotional_provider.dart','lib/core/network/authenticated_dio_provider.dart','test/evp','test/auth') 'analyze.log'
+        NativeLog 'flutter' @('analyze','--no-pub','lib/core/private_core','lib/features/auth','lib/features/emotional/application/private_emotional_provider.dart','lib/features/emotional/presentation/private_emotional_panel.dart','lib/main_private_qa.dart','lib/core/network/authenticated_dio_provider.dart','test/evp','test/auth') 'analyze.log'
         $stage='TEST'
         NativeLog 'flutter' @('test','--no-pub','--reporter=expanded','test/evp','test/auth') 'test.log'
         $hostGate='PASS'
@@ -95,11 +98,19 @@ try {
             $content=ReplaceExact $content $signingBlock '// QA only: production signing omitted.'
             $content=ReplaceExact $content '            signingConfig = signingConfigs.getByName("release")' '            // QA only: no release signing.'
             $content=ReplaceExact $content 'applicationId = "br.com.zenithit.evolua"' ('applicationId = "'+$qaPackage+'"')
+            $target='lib/main.dart'
+            if($PrivateQa){
+                $content=ReplaceExact $content 'buildConfigField("boolean", "EVP_PRIVATE_CORE_ENABLED", "false")' 'buildConfigField("boolean", "EVP_PRIVATE_CORE_ENABLED", "true")'
+                $dart=ReplaceExact (NormalizedText $provider) 'const privateIdentityEnabled = false;' 'const privateIdentityEnabled = true;'
+                [IO.File]::WriteAllText($provider,$dart,[Text.UTF8Encoding]::new($false))
+                $target='lib/main_private_qa.dart'
+                $qaGate='QA_ONLY_ON'
+            }
             [IO.File]::WriteAllText($gradle,$content,[Text.UTF8Encoding]::new($false))
             & git diff -- android/app/build.gradle.kts | Set-Content -LiteralPath (Join-Path $evidence 'qa-gradle.diff')
             if($LASTEXITCODE -ne 0){throw 'QA_DIFF_FAILED'}
             $stage='QA_ANDROID_COMPILE'
-            NativeLog 'flutter' @('build','apk','--debug','--no-pub','--target-platform=android-arm64','--dart-define=EVOLUA_API_BASE_URL=http://127.0.0.1:8080','--dart-define=EVOLUA_ADMOB_USE_TEST_ADS=true','--dart-define=EVOLUA_APP_UPDATE_CHECK_ENABLED=false') 'android-build.log'
+            NativeLog 'flutter' @('build','apk','--debug','--no-pub','--target-platform=android-arm64',('--target='+$target),'--dart-define=EVOLUA_API_BASE_URL=http://127.0.0.1:8080','--dart-define=EVOLUA_ADMOB_USE_TEST_ADS=true','--dart-define=EVOLUA_APP_UPDATE_CHECK_ENABLED=false') 'android-build.log'
             $apk=Join-Path $scratch 'build\app\outputs\flutter-apk\app-debug.apk'
             if(!(Test-Path -LiteralPath $apk -PathType Leaf)){throw 'APK_MISSING'}
             if((NormalizedText $lock) -cne $lockedText){throw 'LOCK_CHANGED_DURING_BUILD'}
@@ -116,7 +127,7 @@ try {
     } finally {Pop-Location}
     if(@(GitChecked @('status','--porcelain=v1','--untracked-files=all')).Count){throw 'ORIGINAL_REPO_CHANGED'}
     $verdict=if($BuildQa){'PASS_EVO2027_01B_QA_BUILD'}else{'PASS_EVO2027_01B_HOST'}
-    $receipt="VERDICT=$verdict;HEAD=$TargetSha;HOST=$hostGate;APK=$apkGate;APK_SHA256=$apkHash;FEATURE_GATE=OFF;DEVICE=NOT_RUN;RELEASE=NO_GO;PRODUCTION=UNCHANGED;EVIDENCE=$evidence"
+    $receipt="VERDICT=$verdict;HEAD=$TargetSha;HOST=$hostGate;APK=$apkGate;APK_SHA256=$apkHash;FEATURE_GATE=$qaGate;DEVICE=NOT_RUN;RELEASE=NO_GO;PRODUCTION=UNCHANGED;EVIDENCE=$evidence"
     $receipt | Tee-Object -FilePath (Join-Path $evidence 'RESULTADO.txt')
 } catch {
     $receipt="VERDICT=NO_GO_EVO2027_01B_CANDIDATE;STAGE=$stage;ERROR=$($_.Exception.Message);HEAD=$TargetSha;HOST=$hostGate;APK=$apkGate;RELEASE=NO_GO;PRODUCTION=UNCHANGED;EVIDENCE=$evidence"
