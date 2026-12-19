@@ -104,6 +104,8 @@ try {
                 $dart=ReplaceExact (NormalizedText $provider) 'const privateIdentityEnabled = false;' 'const privateIdentityEnabled = true;'
                 [IO.File]::WriteAllText($provider,$dart,[Text.UTF8Encoding]::new($false))
                 $target='lib/main_private_qa.dart'
+                $stage='QA_ENABLED_REGRESSION'
+                NativeLog 'flutter' @('test','--no-pub','--reporter=expanded','test/evp/private_auth_graph_test.dart') 'qa-enabled-regression.log'
                 $qaGate='QA_ONLY_ON'
             }
             [IO.File]::WriteAllText($gradle,$content,[Text.UTF8Encoding]::new($false))

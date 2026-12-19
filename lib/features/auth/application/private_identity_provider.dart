@@ -29,7 +29,13 @@ final privateOfflineAccessProvider = Provider<PrivateOfflineAccess>((ref) {
     identity: ref.watch(privateIdentityProvider),
     enabled: privateIdentityEnabled,
   );
+  return access;
+});
+
+/// Observe auth from a separate root; auth never depends on this observer.
+final privateAuthObserverProvider = Provider<void>((ref) {
   if (privateIdentityEnabled) {
+    final access = ref.watch(privateOfflineAccessProvider);
     void update(AppLifecycleState? state) {
       unawaited(access.setForeground(state == AppLifecycleState.resumed)
           .catchError((Object _) {}));
@@ -71,7 +77,6 @@ final privateOfflineAccessProvider = Provider<PrivateOfflineAccess>((ref) {
       update(null);
     });
   }
-  return access;
 });
 
 Future<void> lockPrivateIdentity(Ref ref) async {

@@ -20,15 +20,18 @@ class _QaHomeState extends ConsumerState<_QaHome> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _busy = false;
+  bool _loginFailed = false;
 
   Future<void> _login() async {
     if (_busy) return;
-    setState(() => _busy = true);
+    setState(() { _busy = true; _loginFailed = false; });
     final password = _password.text;
     _password.clear();
     try {
       await ref.read(authControllerProvider.notifier).login(
           email: _email.text.trim(), password: password);
+    } catch (_) {
+      if (mounted) setState(() => _loginFailed = true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -47,6 +50,7 @@ class _QaHomeState extends ConsumerState<_QaHome> {
     if (!privateIdentityEnabled) {
       return const Scaffold(body: Center(child: Text('QA privada desabilitada')));
     }
+    ref.watch(privateAuthObserverProvider);
     final auth = ref.watch(authControllerProvider);
     final session = auth.asData?.value;
     return Scaffold(
@@ -73,7 +77,7 @@ class _QaHomeState extends ConsumerState<_QaHome> {
                 decoration: const InputDecoration(labelText: 'Senha de teste')),
               FilledButton(onPressed: _busy ? null : _login,
                 child: const Text('Entrar')),
-              if (auth.hasError) const Text('Não foi possível entrar.'),
+              if (auth.hasError || _loginFailed) const Text('Não foi possível entrar.'),
             ]),
     );
   }
