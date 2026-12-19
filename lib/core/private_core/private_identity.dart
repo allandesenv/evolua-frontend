@@ -64,16 +64,22 @@ final class PrivateIdentity {
     return _serial(() async {
       await _close();
       _requireCurrent(generation);
+      if (kDebugMode) debugPrint('EVP_QA ENVELOPE_READ_BEGIN');
       final wrapped = await _device.read(profile);
+      if (kDebugMode) debugPrint('EVP_QA ENVELOPE_READ_PASS');
       final clear = await _device.open(profile, wrapped);
+      if (kDebugMode) debugPrint('EVP_QA DEVICE_KEY_PASS');
       SecretKeyData? dek;
       try {
         final envelope = PrivateKeyEnvelope.decode(utf8.decode(clear));
         dek = await _envelopes.unwrap(envelope: envelope, credential: credential,
             profileId: profile, purpose: PrivateKeyPurpose.local);
         _requireCurrent(generation);
+        if (kDebugMode) debugPrint('EVP_QA KEY_UNWRAP_PASS');
         final session = await _store.open(profile, dek);
+        if (kDebugMode) debugPrint('EVP_QA STORE_SESSION_PASS');
         await _accept(session, generation);
+        if (kDebugMode) debugPrint('EVP_QA IDENTITY_UNLOCK_PASS');
       } finally {
         clear.fillRange(0, clear.length, 0);
         dek?.destroy();

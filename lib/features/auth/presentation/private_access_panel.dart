@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../application/private_identity_provider.dart';
 import '../application/private_enrollment_provider.dart';
@@ -44,6 +45,7 @@ class _PrivateAccessPanelState extends ConsumerState<PrivateAccessPanel> {
         });
       }
     } catch (_) {
+      if (kDebugMode) debugPrint('EVP_QA ACCESS_ACTION_FAILED');
       if (mounted) {
         setState(() => _message = 'Não foi possível concluir. Verifique sua credencial e tente novamente.');
       }

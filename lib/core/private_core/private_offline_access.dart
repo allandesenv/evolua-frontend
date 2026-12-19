@@ -110,11 +110,13 @@ final class PrivateOfflineAccess {
         (_onlineProfile != null && _onlineProfile != profile)) {
       throw StateError('Private account mismatch');
     }
+    if (kDebugMode) debugPrint('EVP_QA ACCOUNT_BINDING_PASS');
     await _identity.unlock(profile, credential);
     if (generation != _generation) {
       throw StateError('Private access cancelled');
     }
     _authorized.value = true;
+    if (kDebugMode) debugPrint('EVP_QA PRIVATE_UNLOCK_PASS');
   }
 
   Future<void> lock() {

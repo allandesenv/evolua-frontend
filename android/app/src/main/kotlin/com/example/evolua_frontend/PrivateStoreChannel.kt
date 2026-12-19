@@ -37,6 +37,7 @@ class PrivateStoreChannel(context: Context, messenger: BinaryMessenger) {
                     main.post { result.success(value) }
                 } catch (error: Exception) {
                     val code = if (error is StoreFailure) error.code else "STORE_OPERATION_FAILED"
+                    trace("STORE_FAILURE_" + code)
                     main.post { result.error(code, "Private storage operation rejected", null) }
                 } catch (_: LinkageError) {
                     main.post { result.error("STORE_UNAVAILABLE", "Private storage unavailable", null) }
@@ -90,6 +91,12 @@ class PrivateStoreChannel(context: Context, messenger: BinaryMessenger) {
         current?.close()
     }
 
+    private fun trace(stage: String) {
+        if (BuildConfig.DEBUG && BuildConfig.EVP_PRIVATE_CORE_ENABLED) {
+            android.util.Log.i("EVP_QA", stage)
+        }
+    }
+
     private fun open(profile: String, key: ByteArray, create: Boolean): String {
         requireStore(database == null, "SESSION_ALREADY_OPEN")
         requireStore(key.size == 32, "INVALID_KEY")
@@ -112,8 +119,10 @@ class PrivateStoreChannel(context: Context, messenger: BinaryMessenger) {
         val nativeKey = key.copyOf()
         var db: SQLiteDatabase? = null
         try {
+            trace("DATABASE_OPEN_BEGIN")
             val opened = SQLiteDatabase.openDatabase(file.absolutePath, nativeKey, null, flags, preserveFile, null)
             db = opened
+            trace("DATABASE_OPEN_PASS")
             if (create) {
                 opened.beginTransaction()
                 try {
@@ -125,10 +134,12 @@ class PrivateStoreChannel(context: Context, messenger: BinaryMessenger) {
                     opened.setTransactionSuccessful()
                 } finally { opened.endTransaction() }
             }
+            trace("SCHEMA_CHECK_BEGIN")
             requireStore(opened.version == 1, "SCHEMA_UNSUPPORTED")
             opened.rawQuery("SELECT profile_id FROM private_meta WHERE singleton=1", emptyArray<String>()).use { cursor ->
                 requireStore(cursor.moveToFirst() && cursor.getString(0) == profile && !cursor.moveToNext(), "PROFILE_MISMATCH")
             }
+            trace("PROFILE_CHECK_PASS")
             // Derived index: retain schema v1 and existing payloads unchanged.
             opened.beginTransaction()
             try {
@@ -141,6 +152,7 @@ class PrivateStoreChannel(context: Context, messenger: BinaryMessenger) {
                 }
                 opened.setTransactionSuccessful()
             } finally { opened.endTransaction() }
+            trace("INDEX_CHECK_PASS")
             val handle = UUID.randomUUID().toString()
             database = opened
             session = handle
